@@ -15,7 +15,7 @@ import java.util.List;
 
 
     @RestController
-    @RequestMapping("/api/platform/organizations")
+    @RequestMapping("/api/platform/organizations"   )
     public class PlatformOrganizationController {
 
         private final OrganizationService organizationService;

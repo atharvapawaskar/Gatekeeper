@@ -8,7 +8,7 @@ import lombok.Setter;
 
 @Getter
 @Setter
-public class OrganizationRequest {
+public class  OrganizationRequest {
     @NotBlank
     @Size(max = 150)
     private String name;

@@ -1,8 +1,10 @@
 package in.er.gatekeeper.management.service;
 
+import in.er.gatekeeper.management.controller.TenantOrganizationController;
 import in.er.gatekeeper.management.dto.RequestDto.OrganizationRequest;
 import in.er.gatekeeper.management.dto.RequestDto.OrganizationStatusRequest;
 import in.er.gatekeeper.management.dto.RequestDto.TenantAdminRequest;
+import in.er.gatekeeper.management.dto.RequestDto.TenantOrganizationRequest;
 import in.er.gatekeeper.management.dto.ResponseDto.OrganizationResponse;
 import in.er.gatekeeper.management.dto.ResponseDto.TenantAdminResponse;
 import in.er.gatekeeper.management.entity.ManagementUser;
@@ -29,17 +31,20 @@ public class OrganizationService {
     private final ManagementUserRepository managementUserRepository;
     private final RoleRepository roleRepository;
     private final PasswordEncoder passwordEncoder;
+    private final TenantContext tenantContext;
 
     public OrganizationService(OrganizationRepository organizationRepository,
                                ManagementUserRepository managementUserRepository,
                                RoleRepository roleRepository,
-                               PasswordEncoder passwordEncoder) {
+                               PasswordEncoder passwordEncoder, TenantContext tenantContext) {
         this.organizationRepository = organizationRepository;
         this.managementUserRepository = managementUserRepository;
         this.roleRepository = roleRepository;
         this.passwordEncoder = passwordEncoder;
+        this.tenantContext = tenantContext;
     }
 
+    //Crud Operations
     @Transactional
     public OrganizationResponse create(OrganizationRequest request) {
         long startedAt = System.nanoTime();
@@ -209,6 +214,29 @@ public class OrganizationService {
                 throw new ApiException(HttpStatus.CONFLICT, "Organization slug already exists");
             }
         }
+    }
+
+    //Methods for TenantAdmin
+    @Transactional(readOnly=true)
+    public OrganizationResponse getOwnOrganization(){
+        return OrganizationResponse.from(tenantContext.getOrganization());
+    }
+
+    @Transactional
+    public OrganizationResponse updateOwnOrganization(TenantOrganizationRequest request){
+        long startedAt = System.nanoTime();
+
+        Organization organization = tenantContext.getOrganization();
+
+        if(!organization.getName().equalsIgnoreCase(request.getName())
+            && organizationRepository.existsByNameIgnoreCase(request.getName())){
+            throw new ApiException(HttpStatus.CONFLICT,"Organization name already exists");
+        }
+
+        organization.setName(request.getName());
+        organization.setUpdatedAt(LocalDateTime.now());
+
+        return OrganizationResponse.from(organization);
     }
 }
 
