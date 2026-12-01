@@ -21,7 +21,7 @@ public class HeaderRuleRequest {
     @Size(max=200)
     private String headerName;
 
-    @NotBlank
+
     @Size(max=2000)
     private String headerValue;
 }

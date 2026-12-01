@@ -37,7 +37,7 @@ public class RouteResponse {
         }
 
         return new RouteResponse(route.getId(), route.getOrganization().getId(), route.getRouteId(), route.getName(), route.getPathPattern(),
-                route.getTargetBasedUrl(), route.getTargetPathPrefix(), route.getRequestsPerMinute(), route.getRequestsPerMinute(),
+                route.getTargetBaseUrl(), route.getTargetPathPrefix(), route.getRequestsPerMinute(), route.getRequestsPerMinute(),
                 route.isIdempotencyEnabled(), route.isActive(), route.getConfigurationVersion(), route.getAllowedMethods(),
                 rules,route.getCreatedAt(),route.getUpdatedAt()
                 );

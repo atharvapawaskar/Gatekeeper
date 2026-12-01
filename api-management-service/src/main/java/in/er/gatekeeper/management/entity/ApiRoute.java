@@ -29,7 +29,7 @@ public class ApiRoute {
     private String routeId;
     private String name;
     private String pathPattern;
-    private String targetBasedUrl;
+    private String targetBaseUrl;
     private String targetPathPrefix;
     private Integer requestsPerMinute;
     private Integer responseTimeoutMs;

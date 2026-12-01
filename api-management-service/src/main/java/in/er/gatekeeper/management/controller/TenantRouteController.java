@@ -2,7 +2,9 @@ package in.er.gatekeeper.management.controller;
 
 import in.er.gatekeeper.management.dto.RequestDto.RouteRequest;
 import in.er.gatekeeper.management.dto.RequestDto.RouteStatusRequest;
+import in.er.gatekeeper.management.dto.ResponseDto.AuditRecordResponse;
 import in.er.gatekeeper.management.dto.ResponseDto.RouteResponse;
+import in.er.gatekeeper.management.dto.ResponseDto.RouteVersionResponse;
 import in.er.gatekeeper.management.service.RouteService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -34,7 +36,7 @@ public class TenantRouteController {
 
     @GetMapping("/routes/{id}")
     public ResponseEntity<RouteResponse> findById(@PathVariable Long id){
-        return ResponseEntity.ok(routeService.findById());
+        return ResponseEntity.ok(routeService.findById(id));
     }
 
     @PutMapping("/routes/{id}")
@@ -50,8 +52,19 @@ public class TenantRouteController {
     }
 
     @DeleteMapping("/routes/{id}")
-    public ResponseEntity<RouteResponse> delete(@PathVariable Long id){
+    public ResponseEntity<Void> delete(@PathVariable Long id){
         routeService.delete(id);
         return ResponseEntity.noContent().build();
+    }
+
+    @GetMapping("/route-versions/{routeId}")
+    public ResponseEntity<List<RouteVersionResponse>> getVersions(
+            @PathVariable String routeId) {
+        return ResponseEntity.ok(routeService.getVersions(routeId));
+    }
+
+    @GetMapping("/audit-records")
+    public ResponseEntity<List< AuditRecordResponse>>getAuditRecords(){
+        return ResponseEntity.ok(routeService.getAuditRecords());
     }
 }

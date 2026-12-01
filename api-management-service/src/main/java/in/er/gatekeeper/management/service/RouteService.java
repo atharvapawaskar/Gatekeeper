@@ -3,12 +3,14 @@ package in.er.gatekeeper.management.service;
 import in.er.gatekeeper.management.dto.RequestDto.HeaderRuleRequest;
 import in.er.gatekeeper.management.dto.RequestDto.RouteRequest;
 import in.er.gatekeeper.management.dto.RequestDto.RouteStatusRequest;
+import in.er.gatekeeper.management.dto.ResponseDto.AuditRecordResponse;
 import in.er.gatekeeper.management.dto.ResponseDto.RouteResponse;
-import in.er.gatekeeper.management.entity.ApiRoute;
-import in.er.gatekeeper.management.entity.Organization;
-import in.er.gatekeeper.management.entity.RouteHeaderRule;
+import in.er.gatekeeper.management.dto.ResponseDto.RouteVersionResponse;
+import in.er.gatekeeper.management.entity.*;
 import in.er.gatekeeper.management.exception.ApiException;
 import in.er.gatekeeper.management.repository.ApiRouteRepository;
+import in.er.gatekeeper.management.repository.ControlPlaneAuditRecordRepository;
+import in.er.gatekeeper.management.repository.RouteConfigurationVersionRepository;
 import org.apache.kafka.shaded.com.google.protobuf.Api;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
@@ -27,17 +29,28 @@ public class  RouteService {
     private final ApiRouteRepository apiRouteRepository;
     private final TenantContext tenantContext;
     private final ObjectMapper objectMapper;
+    private final RouteConfigurationVersionRepository versionRepository;
+    private final ControlPlaneAuditRecordRepository auditRecordRepository;
+    private final AuditService auditService;
 
     public RouteService(ApiRouteRepository apiRouteRepository,
                         TenantContext tenantContext,
-                        ObjectMapper objectMapper){
+                        ObjectMapper objectMapper,
+                        RouteConfigurationVersionRepository versionRepository,
+                        ControlPlaneAuditRecordRepository auditRecordRepository,
+                        AuditService auditService){
         this.apiRouteRepository=apiRouteRepository;
         this.tenantContext=tenantContext;
         this.objectMapper=objectMapper;
+        this.versionRepository=versionRepository;
+        this.auditRecordRepository=auditRecordRepository;
+        this.auditService=auditService;
     }
 
     @Transactional
     public RouteResponse create(RouteRequest request){
+
+        long startedAt = System.nanoTime();
 
         Organization organization = tenantContext.getOrganization();
         validate(request,organization);
@@ -56,6 +69,12 @@ public class  RouteService {
         route.setCreatedAt(LocalDateTime.now());
         apply(route,request);
         apiRouteRepository.save(route);
+
+        saveVersion(route,"CREATED");
+
+        auditService.record(organization, "CREATE_ROUTE",
+                "API_ROUTE", route.getRouteId(), startedAt,
+                "Route configuration version 1 created");
 
         return RouteResponse.from(route);
 
@@ -91,6 +110,13 @@ public class  RouteService {
 
         apply(route,request);
 
+        saveVersion(route,"UPDATED");
+
+        auditService.record(organization, "UPDATE_ROUTE", "API_ROUTE",
+                route.getRouteId(), startedAt, "Route configuration version " +
+                        route.getConfigurationVersion() + " created");
+
+
         return RouteResponse.from(route);
     }
 
@@ -104,6 +130,15 @@ public class  RouteService {
         route.setConfigurationVersion(route.getConfigurationVersion()+1);
         route.setUpdatedAt(LocalDateTime.now());
 
+        String changeType = request.getActive() ? "ACTIVATED" : "DEACTIVATED";
+        String action = request.getActive() ? "ACTIVATE_ROUTE" : "DEACTIVATE_ROUTE";
+
+        saveVersion(route,changeType);
+
+        auditService.record(organization, action, "API_ROUTE", route.getRouteId(), startedAt,
+                "Route configuration version " + route.getConfigurationVersion() + " created");
+
+
         return RouteResponse.from(route);
     }
 
@@ -115,6 +150,11 @@ public class  RouteService {
         ApiRoute route = getOwnedRoute(id, organization.getId());
         route.setConfigurationVersion(route.getConfigurationVersion()+1);
         route.setUpdatedAt(LocalDateTime.now());
+
+        saveVersion(route,"DELETED");
+
+        auditService.record(organization, "DELETE_ROUTE", "API_ROUTE", route.getRouteId(), startedAt,
+                "Final configuration saved as version " + route.getConfigurationVersion());
 
         apiRouteRepository.delete(route);
     }
@@ -128,7 +168,7 @@ public class  RouteService {
         route.setRouteId(request.getRouteId());
         route.setName(request.getName());
         route.setPathPattern(request.getPathPattern());
-        route.setTargetBasedUrl(request.getTargetBaseUrl());
+        route.setTargetBaseUrl(request.getTargetBaseUrl());
         route.setTargetPathPrefix(request.getTargetPathPrefix());
         route.setRequestsPerMinute(request.getRequestsPerMinute());
         route.setResponseTimeoutMs(request.getResponseTimeoutMs());
@@ -144,7 +184,7 @@ public class  RouteService {
             rule.setDirection(ruleRequest.getDirection().toUpperCase(Locale.ENGLISH));
             rule.setAction(ruleRequest.getAction().toUpperCase(Locale.ENGLISH));
             rule.setHeaderName(ruleRequest.getHeaderName());
-            rule.setHeaderValue(rule.getHeaderValue());
+            rule.setHeaderValue(ruleRequest.getHeaderValue());
             rule.setCreatedAt(LocalDateTime.now());
             rule.setUpdatedAt(LocalDateTime.now());
             route.getHeaderRules().add(rule);
@@ -167,7 +207,7 @@ public class  RouteService {
 
         try {
             URI uri = URI.create(request.getTargetBaseUrl());
-            if(!"http".equalsIgnoreCase(uri.getScheme()) && "https".equalsIgnoreCase(uri.getScheme())){
+            if(!"http".equalsIgnoreCase(uri.getScheme()) && !"https".equalsIgnoreCase(uri.getScheme())){
                 throw new IllegalArgumentException();
             }
         }catch(IllegalArgumentException exception){
@@ -214,6 +254,55 @@ public class  RouteService {
         List<RouteResponse> response = new ArrayList<>();
         for(ApiRoute route: routes){
             response.add(RouteResponse.from(route));
+        }
+        return response;
+    }
+
+    //GATEWAY METHODS
+    @Transactional(readOnly = true)
+    public List<RouteResponse> findAllForGateway() {
+        return toResponses(
+                apiRouteRepository.findAllByActiveTrueAndOrganizationStatus(
+                        OrganizationStatus.ACTIVE));
+    }
+
+
+    private void saveVersion(ApiRoute route,String changeType){
+        RouteConfigurationVersion version = new RouteConfigurationVersion();
+        version.setOrganization(route.getOrganization());
+        version.setRouteId(route.getRouteId());
+        version.setVersionNumber(route.getConfigurationVersion());
+        version.setChangeType(changeType);
+        version.setConfigurationSnapshot(objectMapper.writeValueAsString(RouteResponse.from(route)));
+        version.setCreatedAt(LocalDateTime.now());
+        versionRepository.save(version);
+    }
+
+    @Transactional(readOnly = true)
+    public List<RouteVersionResponse> getVersions(String routeId){
+        Organization organization = tenantContext.getOrganization();
+
+        List<RouteVersionResponse> response = new ArrayList<>();
+        List<RouteConfigurationVersion> versions = versionRepository
+                .findAllByOrganizationIdAndRouteIdOrderByVersionNumberDesc(organization.getId(),routeId);
+
+        for(RouteConfigurationVersion version : versions){
+            response.add(RouteVersionResponse.from(version));
+        }
+        return response;
+    }
+
+    @Transactional(readOnly = true)
+    public List<AuditRecordResponse> getAuditRecords() {
+        Organization organization = tenantContext.getOrganization();
+
+        List<AuditRecordResponse> response = new ArrayList<AuditRecordResponse>();
+
+        List<ControlPlaneAuditRecord> records = auditRecordRepository
+                .findAllByOrganizationIdOrderByCreatedAtDesc(organization.getId());
+
+        for(ControlPlaneAuditRecord record : records) {
+            response.add(AuditRecordResponse.from(record));
         }
         return response;
     }
